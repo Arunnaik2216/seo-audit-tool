@@ -27,6 +27,12 @@ class AuditResult:
     meta_description: str | None
     h1: list[str] = field(default_factory=list)
     h2_count: int = 0
+    canonical_url: str | None = None
+    og_title: str | None = None
+    og_description: str | None = None
+    robots_meta: str | None = None
+    image_count: int = 0
+    images_missing_alt: int = 0
     checks: dict[str, bool] = field(default_factory=dict)
     score: int = 0
     error: str | None = None
@@ -45,6 +51,12 @@ class _SEOHTMLParser(HTMLParser):
         self.meta_description: str | None = None
         self.h1: list[str] = []
         self.h2_count = 0
+        self.canonical_url: str | None = None
+        self.og_title: str | None = None
+        self.og_description: str | None = None
+        self.robots_meta: str | None = None
+        self.image_count = 0
+        self.images_missing_alt = 0
         self._current_tag: str | None = None
         self._current_text: list[str] = []
 
@@ -52,9 +64,26 @@ class _SEOHTMLParser(HTMLParser):
         tag = tag.lower()
         if tag == "meta":
             attributes = {name.lower(): (value or "") for name, value in attrs}
-            if attributes.get("name", "").lower() == "description":
-                content = attributes.get("content", "").strip()
-                self.meta_description = content or None
+            name = attributes.get("name", "").lower()
+            prop = attributes.get("property", "").lower()
+            content = attributes.get("content", "").strip() or None
+            if name == "description":
+                self.meta_description = content
+            elif name == "robots":
+                self.robots_meta = content.lower() if content else None
+            elif prop == "og:title":
+                self.og_title = content
+            elif prop == "og:description":
+                self.og_description = content
+        elif tag == "link":
+            attributes = {name.lower(): (value or "") for name, value in attrs}
+            if "canonical" in attributes.get("rel", "").lower().split():
+                self.canonical_url = attributes.get("href", "").strip() or None
+        elif tag == "img":
+            attributes = {name.lower(): (value or "") for name, value in attrs}
+            self.image_count += 1
+            if not attributes.get("alt", "").strip():
+                self.images_missing_alt += 1
         elif tag in {"title", "h1"}:
             self._current_tag = tag
             self._current_text = []
@@ -115,6 +144,13 @@ def parse_html(url: str, html: str, status_code: int, response_time_ms: int) -> 
         "has_single_h1": len(parser.h1) == 1,
         "has_h2": parser.h2_count > 0,
         "fast_response": response_time_ms < 2000,
+        "has_canonical": bool(parser.canonical_url),
+        "has_open_graph": bool(parser.og_title and parser.og_description),
+        # No robots meta is fine; "noindex" means search engines should
+        # not index the page, which is usually a problem for public pages.
+        "indexable": not (parser.robots_meta and "noindex" in parser.robots_meta),
+        # Pages with no images pass: there is no missing alt text to fix.
+        "images_have_alt_text": parser.images_missing_alt == 0,
     }
 
     return AuditResult(
@@ -125,6 +161,12 @@ def parse_html(url: str, html: str, status_code: int, response_time_ms: int) -> 
         meta_description=meta_description,
         h1=parser.h1,
         h2_count=parser.h2_count,
+        canonical_url=parser.canonical_url,
+        og_title=parser.og_title,
+        og_description=parser.og_description,
+        robots_meta=parser.robots_meta,
+        image_count=parser.image_count,
+        images_missing_alt=parser.images_missing_alt,
         checks=checks,
         score=_score(checks),
     )

@@ -18,6 +18,10 @@ def _print_text(result: AuditResult) -> None:
     print(f"Meta description: {result.meta_description or '(missing)'}")
     print(f"H1: {result.h1 or '(missing)'}")
     print(f"H2 count: {result.h2_count}")
+    print(f"Canonical URL: {result.canonical_url or '(missing)'}")
+    print(f"Open Graph title: {result.og_title or '(missing)'}")
+    print(f"Robots meta: {result.robots_meta or '(none)'}")
+    print(f"Images: {result.image_count} ({result.images_missing_alt} missing alt text)")
     print("Checks:")
     for name, passed in result.checks.items():
         print(f"  {'PASS' if passed else 'FAIL'}  {name}")

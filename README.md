@@ -13,6 +13,10 @@ Docker and deployment.
 - Meta description and its length
 - H1 headings (exactly one is ideal)
 - Whether H2 headings are present
+- Canonical URL
+- Open Graph title and description (used when a page is shared)
+- Robots meta tag (`noindex` fails the indexable check)
+- Image alt text (counts images with missing or empty `alt`)
 - A simple 0–100 score based on the checks above
 
 ## Run it
@@ -51,8 +55,10 @@ seo_audit/
 tests/
   test_auditor.py
   test_two_sum.py
+  test_valid_parentheses.py
 leetcode/
-  two_sum.py   # Daily DSA practice, starting with Two Sum
+  two_sum.py             # Day 1 DSA: hash map
+  valid_parentheses.py   # Day 2 DSA: stack
 ```
 
 ## Design notes
@@ -65,7 +71,7 @@ and converts HTTP/network errors into a reported result instead of crashing.
 ## Roadmap
 
 - [x] Core auditor, CLI and unit tests
-- [ ] More checks: canonical URL, Open Graph tags, image alt text, robots meta
+- [x] More checks: canonical URL, Open Graph tags, image alt text, robots meta
 - [ ] FastAPI backend with `POST /audit`
 - [ ] Store audit history in a database
 - [ ] Caching, Docker and deployment
