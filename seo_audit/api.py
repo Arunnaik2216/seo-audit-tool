@@ -24,21 +24,29 @@ Design notes
   is still returned with HTTP 200, because inspecting that page is
   exactly what the tool is for; the result's ``error`` field says
   what the target returned.
+* Every completed audit is saved to a SQLite history database
+  (path from the ``SEO_AUDIT_DB_PATH`` environment variable, default
+  ``seo_audit_history.db``).  ``GET /history`` lists recent audits and
+  ``GET /history/{id}`` returns one full saved result, so scores can
+  be compared over time.  Failed fetches (502) are not saved: there
+  is no page result to compare later.
 """
 
 from __future__ import annotations
 
+import os
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 from .auditor import audit_url
+from .storage import MAX_LIMIT, AuditHistory
 
 app = FastAPI(
     title="SEO Audit Tool",
     description="Audit basic on-page SEO signals for a URL.",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 
@@ -73,6 +81,16 @@ class AuditRequest(BaseModel):
         return url
 
 
+def get_history() -> AuditHistory:
+    """Provide the audit-history store (overridable in tests).
+
+    A fresh ``AuditHistory`` per request is fine: it only holds the
+    database path and opens a short-lived SQLite connection per
+    operation, which keeps it safe across FastAPI's thread pool.
+    """
+    return AuditHistory(os.environ.get("SEO_AUDIT_DB_PATH", "seo_audit_history.db"))
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     """Simple liveness check for deployment platforms and monitors."""
@@ -80,8 +98,10 @@ def health() -> dict[str, str]:
 
 
 @app.post("/audit")
-def audit(request: AuditRequest) -> dict:
-    """Audit one URL and return the scored result as JSON."""
+def audit(
+    request: AuditRequest, history: AuditHistory = Depends(get_history)
+) -> dict:
+    """Audit one URL, save it to history, and return the scored result."""
     result = audit_url(request.url, timeout=request.timeout)
 
     if result.status_code is None:
@@ -92,4 +112,27 @@ def audit(request: AuditRequest) -> dict:
             detail=f"Could not fetch {result.url}: {result.error}",
         )
 
-    return result.to_dict()
+    body = result.to_dict()
+    body["history_id"] = history.save(result)
+    return body
+
+
+@app.get("/history")
+def list_history(
+    limit: int = Query(default=20, ge=1, le=MAX_LIMIT),
+    url: str | None = None,
+    history: AuditHistory = Depends(get_history),
+) -> dict:
+    """List recent audits, newest first; filter with ``?url=...``."""
+    return {"items": history.recent(limit=limit, url=url)}
+
+
+@app.get("/history/{audit_id}")
+def get_history_item(
+    audit_id: int, history: AuditHistory = Depends(get_history)
+) -> dict:
+    """Return one saved audit with its full result."""
+    item = history.get(audit_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"No audit with id {audit_id}")
+    return item

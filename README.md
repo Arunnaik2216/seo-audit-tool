@@ -40,7 +40,11 @@ uvicorn seo_audit.api:app --reload
 
 - `GET /health` — returns `{"status": "ok"}`
 - `POST /audit` — body `{"url": "https://example.com"}` (optional
-  `timeout`, 1–30 seconds); returns the scored audit as JSON
+  `timeout`, 1–30 seconds); returns the scored audit as JSON and saves
+  it to the history database (the response includes its `history_id`)
+- `GET /history` — recent audits, newest first; `?limit=10` (1–100)
+  and `?url=https://example.com` filter the list
+- `GET /history/{id}` — one saved audit with its full result
 - Interactive docs at http://127.0.0.1:8000/docs
 
 ```bash
@@ -54,6 +58,16 @@ rejected with HTTP 422 before any fetch. A target site that cannot be
 reached at all returns HTTP 502; a target that answers with an error page
 (for example 404) still returns its audit result, with the `error` field
 explaining what the target returned.
+
+## Audit history (SQLite)
+
+Completed audits are stored in a SQLite database so scores can be compared
+over time — for example, audit a page, fix its title, audit again, and check
+`/history?url=...` to see the score change. SQLite needs no database server;
+the file defaults to `seo_audit_history.db` in the working directory and can
+be moved with the `SEO_AUDIT_DB_PATH` environment variable. Failed fetches
+(HTTP 502) are not saved. All queries use parameterised placeholders, so a
+URL containing SQL text is stored as data, never executed.
 
 Example output:
 
@@ -82,17 +96,21 @@ access. Without FastAPI installed, the API tests skip and the rest still run.
 seo_audit/
   auditor.py   # Fetching, HTML parsing and scoring logic
   cli.py       # Command-line interface
-  api.py       # FastAPI backend: GET /health, POST /audit
+  api.py       # FastAPI backend: /health, /audit, /history
+  storage.py   # SQLite audit history (save, list, fetch by id)
 tests/
   test_auditor.py
   test_api.py
   test_two_sum.py
   test_valid_parentheses.py
   test_merge_two_sorted_lists.py
+  test_storage.py
+  test_best_time_to_buy_and_sell_stock.py
 leetcode/
   two_sum.py                  # Day 1 DSA: hash map
   valid_parentheses.py        # Day 2 DSA: stack
   merge_two_sorted_lists.py   # Day 3 DSA: linked-list pointers
+  best_time_to_buy_and_sell_stock.py  # Day 4 DSA: one pass, running minimum
 ```
 
 ## Design notes
@@ -103,12 +121,13 @@ unit tested without network access. `audit_url()` handles the network call
 and converts HTTP/network errors into a reported result instead of crashing.
 The API endpoints are plain `def`, not `async def`: fetching is blocking, so
 FastAPI runs them in a thread pool and one slow audit cannot block the event
-loop for other requests.
+loop for other requests. History storage opens a short-lived SQLite
+connection per operation, which is cheap and safe across that thread pool.
 
 ## Roadmap
 
 - [x] Core auditor, CLI and unit tests
 - [x] More checks: canonical URL, Open Graph tags, image alt text, robots meta
 - [x] FastAPI backend with `POST /audit` and `GET /health`
-- [ ] Store audit history in a database
+- [x] Store audit history in a database (SQLite) with `/history` endpoints
 - [ ] Caching, Docker and deployment

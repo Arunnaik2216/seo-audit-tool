@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seo-audit-tool"
-version = "0.2.0"
+version = "0.3.0"
 description = "Audit basic on-page SEO signals for a URL"
 readme = "README.md"
 requires-python = ">=3.10"
